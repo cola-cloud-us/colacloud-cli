@@ -95,9 +95,18 @@ cola colas list -q "bourbon" --limit 50 --page 2
 # Retrieve the ID discovered in the quickstart
 cola colas get "$ttb_id"
 
+# Keep all credited parties and locations for each activity
+cola colas get "$ttb_id" --json | jq '.data.production_activities[]?'
+
 # Output as JSON (for scripting)
 cola colas list -q "whiskey" --json | jq '.data[].brand_name'
 ```
+
+The detail view shows **Production activities** when rows are available. Each
+row can identify a company, a location, a permit or a combination of these.
+The permit can differ from the filing permit. A bottler's address may be its
+business address. An empty array means no rows are available.
+See the [production activity definitions](https://docs.colacloud.us/data-products/snowflake#cola_production_activities).
 
 #### COLA Search Options
 

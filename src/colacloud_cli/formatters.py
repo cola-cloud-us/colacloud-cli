@@ -119,14 +119,15 @@ def format_cola_detail(cola: dict[str, Any], console: Console) -> None:
         cola: COLA data dictionary.
         console: Rich console for output.
     """
-    product_type = cola.get("product_type", "")
+    product_type = cola.get("product_type") or ""
     type_color = get_product_type_color(product_type)
 
     # Build header
     header = Text()
-    header.append(cola.get("brand_name", "Unknown Brand"), style="bold bright_white")
-    header.append("\n")
-    header.append(cola.get("product_name", ""), style="italic")
+    header.append(cola.get("brand_name") or "Unknown Brand", style="bold bright_white")
+    if cola.get("product_name"):
+        header.append("\n")
+        header.append(cola["product_name"], style="italic")
 
     console.print(
         Panel(
@@ -168,7 +169,7 @@ def format_cola_detail(cola: dict[str, Any], console: Console) -> None:
     dates_table.add_row(
         "Status",
         Text(
-            cola.get("application_status", ""),
+            cola.get("application_status") or "",
             style=get_status_color(cola.get("application_status")),
         ),
     )
@@ -190,6 +191,21 @@ def format_cola_detail(cola: dict[str, Any], console: Console) -> None:
         )
     permit_table.add_row("Application Type", cola.get("application_type", ""))
     console.print(permit_table)
+
+    activities = cola.get("production_activities")
+    if activities:
+        console.print()
+        console.print(f"[bold]Production activities ({len(activities)})[/]")
+        credits = Table("Activity", "Company", "Location", "Permit", box=None)
+        for row in activities:
+            place = ", ".join(filter(None, (row.get("city"), row.get("state"))))
+            credits.add_row(
+                Text(row["activity"]),
+                Text(row.get("company_name") or "—"),
+                Text(place or "—"),
+                Text(row.get("permit_number") or "—"),
+            )
+        console.print(credits)
 
     # LLM enrichment (if available)
     llm_fields = [
