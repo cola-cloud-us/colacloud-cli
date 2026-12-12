@@ -53,6 +53,18 @@ class RateLimitError(APIError):
         self.retry_after = retry_after
 
 
+def _search_page_params(
+    page: int, per_page: int, cursor: str | None
+) -> dict[str, str | int | float]:
+    if cursor is not None:
+        if page != 1 or cursor != cursor.strip():
+            raise APIError("Use --cursor '' or the exact next cursor without --page.")
+        return {"cursor": cursor, "per_page": per_page}
+    if not 1 <= page <= 100:
+        raise APIError("Use --page 1 through 100 or start with --cursor ''.")
+    return {"page": page, "per_page": per_page}
+
+
 class ColaCloudClient:
     """HTTP client for the COLA Cloud API."""
 
@@ -200,6 +212,7 @@ class ColaCloudClient:
         sort: str | None = None,
         page: int = 1,
         per_page: int = 20,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         """Search and filter COLAs.
 
@@ -223,7 +236,8 @@ class ColaCloudClient:
             volume_max: Filter by maximum package volume.
             container_type: Filter by one or more derived container types.
             sort: Sort order, such as approval_date_desc or relevance_desc.
-            page: Page number.
+            page: Page number, from 1 through 100.
+            cursor: Empty string to start, or next_cursor to continue.
             per_page: Results per page (max 100).
 
         Returns:
@@ -231,7 +245,7 @@ class ColaCloudClient:
         """
         self._require_api_key()
 
-        params: dict[str, str | int | float] = {"page": page, "per_page": per_page}
+        params = _search_page_params(page, per_page, cursor)
 
         if query:
             params["q"] = query
@@ -299,6 +313,7 @@ class ColaCloudClient:
         sort: str | None = None,
         page: int = 1,
         per_page: int = 20,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
         """Search permittees.
 
@@ -307,7 +322,8 @@ class ColaCloudClient:
             state: Filter by state.
             is_active: Filter by active status.
             sort: Sort order, such as colas_desc or relevance_desc.
-            page: Page number.
+            page: Page number, from 1 through 100.
+            cursor: Empty string to start, or next_cursor to continue.
             per_page: Results per page (max 100).
 
         Returns:
@@ -315,7 +331,7 @@ class ColaCloudClient:
         """
         self._require_api_key()
 
-        params: dict[str, str | int | float] = {"page": page, "per_page": per_page}
+        params = _search_page_params(page, per_page, cursor)
 
         if query:
             params["q"] = query

@@ -132,6 +132,15 @@ class TestColasCommands:
     @respx.mock
     def test_colas_get(self, runner, api_key):
         """colas get returns COLA details."""
+        activities = [
+            {
+                "activity": "produced",
+                "company_name": "Example Winery",
+                "city": "napa",
+                "state": "ca",
+                "permit_number": None,
+            }
+        ]
         respx.get("https://app.colacloud.us/api/v1/colas/12345").mock(
             return_value=httpx.Response(
                 200,
@@ -142,6 +151,7 @@ class TestColasCommands:
                         "product_name": "Test Product",
                         "product_type": "wine",
                         "origin": "California",
+                        "production_activities": activities,
                         "approval_date": "2024-01-01",
                     }
                 },
@@ -151,6 +161,11 @@ class TestColasCommands:
         result = runner.invoke(cli, ["colas", "get", "12345"])
         assert result.exit_code == 0
         assert "Test Brand" in result.output
+        assert "Example Winery" in result.output
+
+        result = runner.invoke(cli, ["colas", "get", "12345", "--json"])
+        assert result.exit_code == 0
+        assert json.loads(result.output)["data"]["production_activities"] == activities
 
     @respx.mock
     def test_colas_search(self, runner, api_key):

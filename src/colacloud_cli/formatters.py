@@ -1,6 +1,7 @@
 """Rich table formatters for CLI output."""
 
 from datetime import datetime
+from shlex import quote
 from typing import Any
 
 from rich.console import Console
@@ -119,14 +120,15 @@ def format_cola_detail(cola: dict[str, Any], console: Console) -> None:
         cola: COLA data dictionary.
         console: Rich console for output.
     """
-    product_type = cola.get("product_type", "")
+    product_type = cola.get("product_type") or ""
     type_color = get_product_type_color(product_type)
 
     # Build header
     header = Text()
-    header.append(cola.get("brand_name", "Unknown Brand"), style="bold bright_white")
-    header.append("\n")
-    header.append(cola.get("product_name", ""), style="italic")
+    header.append(cola.get("brand_name") or "Unknown Brand", style="bold bright_white")
+    if cola.get("product_name"):
+        header.append("\n")
+        header.append(cola["product_name"], style="italic")
 
     console.print(
         Panel(
@@ -168,7 +170,7 @@ def format_cola_detail(cola: dict[str, Any], console: Console) -> None:
     dates_table.add_row(
         "Status",
         Text(
-            cola.get("application_status", ""),
+            cola.get("application_status") or "",
             style=get_status_color(cola.get("application_status")),
         ),
     )
@@ -190,6 +192,21 @@ def format_cola_detail(cola: dict[str, Any], console: Console) -> None:
         )
     permit_table.add_row("Application Type", cola.get("application_type", ""))
     console.print(permit_table)
+
+    activities = cola.get("production_activities")
+    if activities:
+        console.print()
+        console.print(f"[bold]Production activities ({len(activities)})[/]")
+        credits = Table("Activity", "Company", "Location", "Permit", box=None)
+        for row in activities:
+            place = ", ".join(filter(None, (row.get("city"), row.get("state"))))
+            credits.add_row(
+                Text(row["activity"]),
+                Text(row.get("company_name") or "—"),
+                Text(place or "—"),
+                Text(row.get("permit_number") or "—"),
+            )
+        console.print(credits)
 
     # LLM enrichment (if available)
     llm_fields = [
@@ -487,6 +504,20 @@ def format_usage(data: dict[str, Any], console: Console) -> None:
     console.print(table)
 
 
+def format_search_scope(result: dict[str, Any], console: Console) -> None:
+    """Make the implicit date and any special match mode visible on empty pages too."""
+    defaults = result.get("defaults_applied") or {}
+    if defaults.get("date_range") and defaults.get("date_from"):
+        console.print(
+            Text(
+                f"Approvals since {defaults['date_from']} (automatic date filter)",
+                style="dim",
+            )
+        )
+    if result.get("search_mode"):
+        console.print(Text(f"Search mode: {result['search_mode']}", style="dim"))
+
+
 def format_pagination(pagination: dict[str, Any], console: Console) -> None:
     """Print pagination information.
 
@@ -494,9 +525,20 @@ def format_pagination(pagination: dict[str, Any], console: Console) -> None:
         pagination: Pagination data dictionary.
         console: Rich console for output.
     """
+    if pagination.get("mode") == "cursor":
+        token = pagination.get("next_cursor")
+        if pagination.get("has_more") is False:
+            console.print("\n[dim]End of results[/]")
+        elif token:
+            console.print("\n[dim]Continue with the same filters and limit[/]")
+            console.print(Text(f"--cursor {quote(token)}"), soft_wrap=True)
+        else:
+            console.print("[yellow]Missing continuation cursor.[/]")
+        return
+
     page = pagination.get("page", 1)
     pages = pagination.get("pages", 1)
-    total = pagination.get("total", 0)
+    total = pagination.get("total")
     per_page = pagination.get("per_page", 20)
     has_more = pagination.get("has_more")
 

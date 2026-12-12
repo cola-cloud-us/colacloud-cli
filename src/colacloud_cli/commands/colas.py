@@ -5,11 +5,12 @@ import json
 import click
 
 from colacloud_cli.api import APIError, get_client
-from colacloud_cli.commands.utils import console, handle_api_error
+from colacloud_cli.commands.utils import console, handle_api_error, search_pagination
 from colacloud_cli.formatters import (
     format_cola_detail,
     format_cola_table,
     format_pagination,
+    format_search_scope,
 )
 
 
@@ -106,14 +107,20 @@ def colas_group():
     help="Filter by derived container type. Can be used multiple times.",
 )
 @click.option(
-    "--limit", "per_page", default=20, type=int, help="Results per page (max 100)."
-)
-@click.option(
     "--sort",
-    type=click.Choice(["approval_date_desc", "relevance_desc"], case_sensitive=False),
+    type=click.Choice(
+        [
+            "approval_date_desc",
+            "approval_date_asc",
+            "brand_name_asc",
+            "brand_name_desc",
+            "relevance_desc",
+        ],
+        case_sensitive=False,
+    ),
     help="Sort order. Use relevance_desc with --query for score-first results.",
 )
-@click.option("--page", default=1, type=int, help="Page number.")
+@search_pagination
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON.")
 def list_colas(
     query: str | None,
@@ -137,6 +144,7 @@ def list_colas(
     per_page: int,
     sort: str | None,
     page: int,
+    cursor: str | None,
     as_json: bool,
 ):
     """List and search COLA records.
@@ -184,12 +192,14 @@ def list_colas(
                 container_type=_join_multi(container_type),
                 sort=sort,
                 page=page,
-                per_page=min(per_page, 100),
+                per_page=per_page,
+                cursor=cursor,
             )
 
         if as_json:
             click.echo(json.dumps(result, indent=2))
         else:
+            format_search_scope(result, console)
             colas = result.get("data", [])
             pagination = result.get("pagination", {})
 
@@ -239,12 +249,25 @@ def get_cola(ttb_id: str, as_json: bool):
 
 @colas_group.command(name="search")
 @click.argument("query")
-@click.option(
-    "--limit", "per_page", default=20, type=int, help="Results per page (max 100)."
-)
-@click.option("--page", default=1, type=int, help="Page number.")
+@search_pagination
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON.")
-def search_colas(query: str, per_page: int, page: int, as_json: bool):
+@click.option(
+    "--date-from", "approval_date_from", help="Earliest approval date (YYYY-MM-DD)."
+)
+@click.option(
+    "--date-to", "approval_date_to", help="Latest approval date (YYYY-MM-DD)."
+)
+@click.pass_context
+def search_colas(
+    ctx: click.Context,
+    query: str,
+    per_page: int,
+    page: int,
+    cursor: str | None,
+    approval_date_from: str | None,
+    approval_date_to: str | None,
+    as_json: bool,
+):
     """Quick search for COLAs.
 
     This is a shortcut for 'cola colas list -q <query>'.
@@ -259,27 +282,13 @@ def search_colas(query: str, per_page: int, page: int, as_json: bool):
         # Search for a specific brand
         cola colas search "buffalo trace"
     """
-    try:
-        with get_client() as client:
-            result = client.list_colas(
-                query=query,
-                page=page,
-                per_page=min(per_page, 100),
-            )
-
-        if as_json:
-            click.echo(json.dumps(result, indent=2))
-        else:
-            colas = result.get("data", [])
-            pagination = result.get("pagination", {})
-
-            if not colas:
-                console.print(f"[yellow]No COLAs found for '{query}'.[/]")
-                return
-
-            table = format_cola_table(colas, console)
-            console.print(table)
-            format_pagination(pagination, console)
-
-    except APIError as e:
-        handle_api_error(e)
+    ctx.invoke(
+        list_colas,
+        query=query,
+        page=page,
+        per_page=per_page,
+        cursor=cursor,
+        approval_date_from=approval_date_from,
+        approval_date_to=approval_date_to,
+        as_json=as_json,
+    )

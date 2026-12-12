@@ -5,7 +5,7 @@ import json
 import click
 
 from colacloud_cli.api import APIError, get_client
-from colacloud_cli.commands.utils import console, handle_api_error
+from colacloud_cli.commands.utils import console, handle_api_error, search_pagination
 from colacloud_cli.formatters import (
     format_pagination,
     format_permittee_detail,
@@ -24,9 +24,6 @@ def permittees_group():
 @click.option("--state", help="Filter by state (e.g., CA, NY, TX).")
 @click.option("--active/--inactive", default=None, help="Filter by active status.")
 @click.option(
-    "--limit", "per_page", default=20, type=int, help="Results per page (max 100)."
-)
-@click.option(
     "--sort",
     type=click.Choice(
         ["colas_desc", "company_name_asc", "last_cola_desc", "relevance_desc"],
@@ -34,7 +31,7 @@ def permittees_group():
     ),
     help="Sort order. Use relevance_desc with --query for score-first results.",
 )
-@click.option("--page", default=1, type=int, help="Page number.")
+@search_pagination
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON.")
 def list_permittees(
     query: str | None,
@@ -43,6 +40,7 @@ def list_permittees(
     per_page: int,
     sort: str | None,
     page: int,
+    cursor: str | None,
     as_json: bool,
 ):
     """List and search permittees (alcohol producers/importers).
@@ -69,7 +67,8 @@ def list_permittees(
                 is_active=active,
                 sort=sort,
                 page=page,
-                per_page=min(per_page, 100),
+                per_page=per_page,
+                cursor=cursor,
             )
 
         if as_json:

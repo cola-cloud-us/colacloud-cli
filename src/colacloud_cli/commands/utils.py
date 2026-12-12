@@ -2,12 +2,31 @@
 
 import sys
 
+import click
 from rich.console import Console
 
 from colacloud_cli.api import APIError, AuthenticationError, RateLimitError
 
 # Shared console instance for all commands
 console = Console()
+
+
+def search_pagination(command):
+    """Keep pagination flags identical across COLA and permittee searches."""
+    command = click.option(
+        "--cursor",
+        help="Use '' to start or the exact next_cursor to continue. Omit --page.",
+    )(command)
+    command = click.option(
+        "--page", default=1, type=click.IntRange(1, 100), help="Page number."
+    )(command)
+    return click.option(
+        "--limit",
+        "per_page",
+        default=20,
+        type=click.IntRange(1, 100),
+        help="Results on this page (default 20).",
+    )(command)
 
 
 def handle_api_error(e: APIError) -> None:
