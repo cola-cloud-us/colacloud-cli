@@ -122,17 +122,47 @@ See the [production activity definitions](https://docs.colacloud.us/data-product
 | `--brand` | Filter by brand name (partial match) |
 | `--permit-number` | Filter by exact permit number |
 | `--barcode` | Filter by exact main barcode value |
-| `--date-from` | Minimum scope date (YYYY-MM-DD); approval with application/latest-update fallback |
-| `--date-to` | Maximum scope date (YYYY-MM-DD); same fallback |
+| `--date-from` | Earliest approval date, inclusive (YYYY-MM-DD) |
+| `--date-to` | Latest approval date, inclusive (YYYY-MM-DD) |
 | `--abv-min` | Minimum ABV percentage |
 | `--abv-max` | Maximum ABV percentage |
 | `--volume-unit` | Package volume unit; required with `--volume-min` or `--volume-max` |
 | `--volume-min` | Minimum package volume |
 | `--volume-max` | Maximum package volume |
 | `--container-type` | Derived container type; can be used multiple times |
-| `--limit` | Results per page (max 100) |
-| `--page` | Page number |
+| `--limit` | Results on one page (1 through 100, default 20) |
+| `--page` | Numbered page from 1 through 100 |
+| `--cursor` | Empty string to start or the exact continuation to resume. Omit `--page`. |
 | `--json` | Output as JSON |
+
+### Search history and pagination
+
+Each command reads one page. Ordinary COLA searches without dates start 365 days
+ago. An exact 14-digit ID or a status of `expired`, `surrendered` or `revoked`
+searches all available years. Explicit approval dates take precedence and exclude
+undated filings. To include dated approvals back to 2005, use
+`--date-from 2005-01-01`. The table view reports any automatic start date, even
+on an empty page.
+
+```bash
+# Look up one filing, regardless of its approval year.
+cola colas search 21066001000144 --limit 1
+
+# Request at most two pages of one filing each. This example uses jq.
+first=$(cola colas list --brand Ceria --product-type "malt beverage" \
+  --date-from 2021-03-01 --date-to 2021-03-31 --limit 1 --cursor '' --json)
+printf '%s\n' "$first" | jq -r '.data[].ttb_id'
+if next=$(printf '%s\n' "$first" | jq -er '.pagination | select(.has_more) | .next_cursor // empty') && [ -n "$next" ]; then
+  cola colas list --brand Ceria --product-type "malt beverage" \
+    --date-from 2021-03-01 --date-to 2021-03-31 --limit 1 --cursor "$next" --json
+fi
+```
+
+Use the default sort and retain the same filters and page size on every call.
+Stop when `pagination.has_more` is false. A missing total means the count is
+unknown. Each returned row uses one list record. The cursor option also works
+with `cola colas search` and `cola permittees list`. See the
+[registry reference](https://docs.colacloud.us/registry-reference).
 
 ### Permittees
 
@@ -166,8 +196,9 @@ cola permittees list -q "distillery" --json
 | `-q, --query` | Search by company name |
 | `--state` | Filter by state (e.g., CA, NY, KY) |
 | `--active/--inactive` | Filter by active status |
-| `--limit` | Results per page (max 100) |
-| `--page` | Page number |
+| `--limit` | Results on one page (1 through 100, default 20) |
+| `--page` | Numbered page from 1 through 100 |
+| `--cursor` | Empty string to start or the exact continuation to resume. Omit `--page`. |
 | `--json` | Output as JSON |
 
 ### Barcode Lookup
@@ -259,7 +290,7 @@ $ cola usage
 
 ## JSON Output
 
-Data commands support `--json` for scripting. These recipes process one page. Without explicit dates the COLA API defaults to the last 365 days. Totals/page counts may be null; continue with `--page` while `pagination.has_more` is true when exporting a bounded query. A text search is not an exact category census:
+Use `--json` to keep the API response intact, including pagination and search defaults. These examples summarize one page of results.
 
 ```bash
 # Brand names in this page of bourbon text matches
@@ -322,7 +353,7 @@ The JSON output of `colas get` and `colas list` includes `applicant_trade_name`.
 This is the applicant DBA/trade name explicitly marked “Used on label” in the
 captured TTB form, separate from the brand and legal company. Null means no
 unambiguous marked value was captured. Select cohorts with `--permit-number`,
-`--date-from` and `--date-to`; paginate list results using `--page`.
+`--date-from` and `--date-to`. Continue with `--page` or `--cursor`.
 
 ## Certificate trust security update
 

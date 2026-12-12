@@ -1,6 +1,7 @@
 """Rich table formatters for CLI output."""
 
 from datetime import datetime
+from shlex import quote
 from typing import Any
 
 from rich.console import Console
@@ -503,6 +504,20 @@ def format_usage(data: dict[str, Any], console: Console) -> None:
     console.print(table)
 
 
+def format_search_scope(result: dict[str, Any], console: Console) -> None:
+    """Make the implicit date and any special match mode visible on empty pages too."""
+    defaults = result.get("defaults_applied") or {}
+    if defaults.get("date_range") and defaults.get("date_from"):
+        console.print(
+            Text(
+                f"Approvals since {defaults['date_from']} (automatic date filter)",
+                style="dim",
+            )
+        )
+    if result.get("search_mode"):
+        console.print(Text(f"Search mode: {result['search_mode']}", style="dim"))
+
+
 def format_pagination(pagination: dict[str, Any], console: Console) -> None:
     """Print pagination information.
 
@@ -510,9 +525,20 @@ def format_pagination(pagination: dict[str, Any], console: Console) -> None:
         pagination: Pagination data dictionary.
         console: Rich console for output.
     """
+    if pagination.get("mode") == "cursor":
+        token = pagination.get("next_cursor")
+        if pagination.get("has_more") is False:
+            console.print("\n[dim]End of results[/]")
+        elif token:
+            console.print("\n[dim]Continue with the same filters and limit[/]")
+            console.print(Text(f"--cursor {quote(token)}"), soft_wrap=True)
+        else:
+            console.print("[yellow]Missing continuation cursor.[/]")
+        return
+
     page = pagination.get("page", 1)
     pages = pagination.get("pages", 1)
-    total = pagination.get("total", 0)
+    total = pagination.get("total")
     per_page = pagination.get("per_page", 20)
     has_more = pagination.get("has_more")
 
