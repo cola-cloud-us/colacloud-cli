@@ -1,5 +1,6 @@
 """Tests for configuration management."""
 
+import json
 import os
 
 import pytest
@@ -62,6 +63,62 @@ class TestConfig:
         temp_config.set_api_key("secret_key")
         mode = temp_config.config_path.stat().st_mode & 0o777
         assert mode == 0o600
+
+    def test_api_key_is_never_written_to_a_readable_file(
+        self, tmp_path, clean_env, monkeypatch
+    ):
+        """The key reaches disk only in owner-only files, new or existing."""
+        config_file = tmp_path / "new" / "config.json"
+        modes = []
+        real_dump = json.dump
+
+        def dump(value, f, **kwargs):
+            modes.append(os.fstat(f.fileno()).st_mode & 0o777)
+            real_dump(value, f, **kwargs)
+
+        monkeypatch.setattr("colacloud_cli.config.json.dump", dump)
+        old_umask = os.umask(0o022)
+        try:
+            Config(config_path=config_file).set_api_key("first_key")
+            config_file.chmod(0o644)
+            Config(config_path=config_file).set_api_key("second_key")
+        finally:
+            os.umask(old_umask)
+
+        assert modes == [0o600, 0o600]
+        assert config_file.stat().st_mode & 0o777 == 0o600
+        assert config_file.parent.stat().st_mode & 0o777 == 0o700
+        assert Config(config_path=config_file).get_api_key() == "second_key"
+
+    def test_failed_save_keeps_previous_config(
+        self, temp_config, clean_env, monkeypatch
+    ):
+        """A failed write leaves the saved key intact and no temporary file."""
+        temp_config.set_api_key("saved_key")
+
+        def fail(*args, **kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr("colacloud_cli.config.json.dump", fail)
+        with pytest.raises(OSError, match="disk full"):
+            temp_config.set_api_key("other_key")
+
+        path = temp_config.config_path
+        assert Config(config_path=path).get_api_key() == "saved_key"
+        assert [p.name for p in path.parent.iterdir()] == [path.name]
+
+    def test_save_keeps_a_symlinked_config_file(self, tmp_path, clean_env):
+        """Saving updates the file behind a symlink."""
+        real = tmp_path / "dotfiles" / "config.json"
+        real.parent.mkdir()
+        real.write_text("{}")
+        link = tmp_path / "config.json"
+        link.symlink_to(real)
+
+        Config(config_path=link).set_api_key("linked_key")
+
+        assert link.is_symlink()
+        assert Config(config_path=real).get_api_key() == "linked_key"
 
     def test_clear_removes_config(self, temp_config, clean_env):
         """clear() removes all configuration."""
