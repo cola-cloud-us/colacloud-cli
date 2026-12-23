@@ -1,7 +1,9 @@
 """Configuration management for COLA Cloud CLI."""
 
+import contextlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 # Default configuration directory and file
@@ -42,14 +44,21 @@ class Config:
 
     def _save(self) -> None:
         """Save configuration to file."""
-        # Ensure config directory exists
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        # Follow a symlinked config file instead of replacing the link.
+        target = self.config_path.resolve()
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-        with open(self.config_path, "w") as f:
-            json.dump(self._config, f, indent=2)
-
-        # Set restrictive permissions on config file (contains API key)
-        os.chmod(self.config_path, 0o600)
+        # The file contains the API key. mkstemp creates it readable only by the
+        # owner, so the key is never on disk with wider permissions.
+        fd, temp_path = tempfile.mkstemp(dir=target.parent, prefix=".config-")
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(self._config, f, indent=2)
+            os.replace(temp_path, target)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(temp_path)
+            raise
 
     def get_api_key(self) -> str | None:
         """Get API key from environment variable or config file.
